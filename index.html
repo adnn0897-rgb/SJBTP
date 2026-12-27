@@ -15,7 +15,13 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--li
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`),fmt=n=>Number.isFinite(n)?n.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
 let docs=null,pid,tab='projet',mode='login',oid,zero=false,search='',bulk='',dMat='0',dMo='0',F=[],A=[],pending={};
 const say=t=>{$('#msg').textContent=t;clearTimeout(say.t);say.t=setTimeout(()=>$('#msg').textContent='',5000)};
-async function api(method,url,body){const r=await fetch('/api/'+url,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});const j=await r.json();if(!r.ok){if(r.status===401&&docs){docs=null;render()}throw new Error(j.error)}return j}
+async function api(method,url,body){
+let r;try{r=await fetch('/api/'+url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:body&&JSON.stringify(body)})}catch{throw new Error('Serveur injoignable : lancez npm start puis ouvrez http://localhost:3000')}
+const text=await r.text();let j;
+if((r.headers.get('content-type')||'').includes('application/json'))try{j=JSON.parse(text)}catch{}
+if(j===undefined)throw new Error(`Erreur ${r.status} sur /api/${url} (réponse non JSON) : ${text.replace(/<[^>]*>/g,' ').trim().slice(0,120)}`);
+if(!r.ok){if(r.status===401&&docs){docs=null;pid=oid=null;render()}throw Object.assign(new Error(j.error||'Erreur '+r.status),{status:r.status})}
+return j}
 const send=d=>{delete pending[d.id];return api('PUT',`data/${d.type}/${d.id}`,d.data).catch(e=>say('Non enregistré : '+e.message))};
 const save=d=>{clearTimeout(pending[d.id]?.t);pending[d.id]={d,t:setTimeout(()=>send(d),400)}};
 const flush=()=>Promise.all(Object.values(pending).map(p=>(clearTimeout(p.t),send(p.d))));
@@ -37,8 +43,8 @@ function auth(){const names={login:'Se connecter',register:'Créer un compte',fo
 return `<header><b>BTP Pilot</b></header><main><section style="max-width:380px;margin:auto"><h2>${names[mode]}</h2>
 ${mode==='reset'?'<p><input id="tk" placeholder="Code de réinitialisation"></p>':'<p><input id="em" type="email" placeholder="Email" autocomplete="username"></p>'}
 ${mode!=='forgot'?'<p><input id="pw" type="password" placeholder="Mot de passe (8 caractères min.)"></p>':''}
-<p>${btn(names[mode],async()=>{await api('POST',mode,{email:$('#em')?.value,password:$('#pw')?.value,token:$('#tk')?.value.trim()});
-if(mode==='forgot'){mode='reset';say('Code affiché dans la console du serveur')}else if(mode==='reset')mode='login';else await load()},'on')}</p>
+<p>${btn(names[mode],async()=>{await api('POST','auth/'+mode,{email:$('#em')?.value,password:$('#pw')?.value,token:$('#tk')?.value.trim()});
+if(mode==='forgot'){mode='reset';say('Code affiché dans la console du serveur')}else if(mode==='reset')mode='login';else{await load();tab='projet';pid=oid=null}},'on')}</p>
 <p>${[['login','Connexion'],['register','Inscription'],['forgot','Mot de passe oublié']].map(([k,t])=>btn(t,()=>{mode=k})).join(' ')}</p></section></main>`}
 
 function projet(P){const p=P.data;return `<section><h2>Projet</h2>${field('Nom',P,'name')}${field('Lieu',P,'lieu')}${field('Maître d’ouvrage',P,'moa')}${field('Heures par jour',P,'hpj')}</section>
@@ -97,11 +103,11 @@ if(!docs)$('#app').innerHTML=auth();else{const ps=of('project'),P=ps.find(x=>x.i
 $('#app').innerHTML=`<header><b>BTP Pilot</b>${P?sel(ps.map(x=>[x.id,x.data.name]),pid,v=>{pid=v;oid=null}):''}${btn('Nouveau projet',newProject)}
 ${[['projet','Projet'],['cat','Catalogue'],['sdp','SDP'],['dqe','DQE'],['cmp','Comparatif']].map(([k,t])=>btn(t,()=>{tab=k},tab===k?'on':'')).join('')}
 ${btn('Forcer le recalcul',async()=>{await flush();await load();if(pid){const t=await api('GET','recalc/'+pid);say('Recalculé : '+fmt(t.pv)+' DH HT')}})}
-${btn('Déconnexion',async()=>{await flush();await api('POST','logout',{});docs=null;pid=oid=null;bulk=search=''})}</header>
+${btn('Déconnexion',async()=>{await flush();await api('POST','auth/logout',{});docs=null;pid=oid=null;bulk=search=''})}</header>
 <main>${P?({projet,cat:catalogue,sdp:editor,dqe:dqeView,cmp:compare})[tab](P,list):'<section>Créez votre premier projet.</section>'}</main>`}
 if(i!=null){const el=$(`[data-i="${i}"]`);el?.focus();if(pos!=null)el?.setSelectionRange(pos,pos)}}
 document.addEventListener('input',e=>{const i=e.target.dataset.i;if(i!=null){F[i](e.target.value);render()}});
 document.addEventListener('change',async e=>{if(e.target.id==='file'&&e.target.files[0]){bulk=await e.target.files[0].text();render()}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;try{await A[b.dataset.a]()}catch(x){say(x.message)}render()});
-load().catch(()=>{}).then(render);
+load().catch(e=>{if(e.status!==401)say(e.message)}).then(render);
 </script></html>
