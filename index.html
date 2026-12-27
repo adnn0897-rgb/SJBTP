@@ -1,113 +1,96 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BTP Pilot</title>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étude de prix BTP</title>
+<meta name="claude:search" content="Application d’étude de prix BTP en dirhams : catalogues de ressources, sous-détail de prix, devis quantitatif estimatif et export PDF.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@700&family=Inter:wght@400;600&family=JetBrains+Mono&display=swap">
 <style>
-:root{--ink:#17324d;--bg:#eef2f4;--card:#fff;--line:#b9c6d0;--hi:#f2b705}
-*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{background:var(--ink);color:#fff;padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-bottom:5px solid var(--hi)}header b{font-size:20px;margin-right:12px}
-main{padding:16px;max-width:1200px;margin:auto}input,select,button,textarea{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink);max-width:100%}
-button{cursor:pointer}button.on{background:var(--hi);border-color:var(--hi)}:focus-visible{outline:3px solid var(--hi)}
-section{background:var(--card);border-top:2px solid var(--ink);padding:12px;margin-bottom:14px;overflow-x:auto}
-table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:5px;text-align:left;white-space:nowrap}td input[type=text]{width:90px}td input.w{width:200px}
-.r{text-align:right;font-variant-numeric:tabular-nums}label{display:inline-grid;margin:0 10px 8px 0;font-size:13px}.warn{background:#fff1c2;padding:8px}.bar{height:14px;background:var(--ink)}
-#msg{position:fixed;bottom:12px;right:12px;background:#8d1f1f;color:#fff;padding:8px 14px}#msg:empty{display:none}
-@media print{header,.np,button,#msg{display:none}body{background:#fff}section{border:0;padding:0}}
-</style><div id="app"></div><div id="msg" role="status"></div>
-<script src="/calc.js"></script><script>
-const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`),fmt=n=>Number.isFinite(n)?n.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
-let docs=null,pid,tab='projet',mode='login',oid,zero=false,search='',bulk='',dMat='0',dMo='0',F=[],A=[],pending={};
-const say=t=>{$('#msg').textContent=t;clearTimeout(say.t);say.t=setTimeout(()=>$('#msg').textContent='',5000)};
-async function api(method,url,body){
-let r;try{r=await fetch('/api/'+url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json',Accept:'application/json'},body:body&&JSON.stringify(body)})}catch{throw new Error('Serveur injoignable : lancez npm start puis ouvrez http://localhost:3000')}
-const text=await r.text();let j;
-if((r.headers.get('content-type')||'').includes('application/json'))try{j=JSON.parse(text)}catch{}
-if(j===undefined)throw new Error(`Erreur ${r.status} sur /api/${url} (réponse non JSON) : ${text.replace(/<[^>]*>/g,' ').trim().slice(0,120)}`);
-if(!r.ok){if(r.status===401&&docs){docs=null;pid=oid=null;render()}throw Object.assign(new Error(j.error||'Erreur '+r.status),{status:r.status})}
-return j}
-const send=d=>{delete pending[d.id];return api('PUT',`data/${d.type}/${d.id}`,d.data).catch(e=>say('Non enregistré : '+e.message))};
-const save=d=>{clearTimeout(pending[d.id]?.t);pending[d.id]={d,t:setTimeout(()=>send(d),400)}};
-const flush=()=>Promise.all(Object.values(pending).map(p=>(clearTimeout(p.t),send(p.d))));
-const load=async()=>{docs=await api('GET','data')};
-const of=t=>docs.filter(d=>d.type===t),items=()=>of('item').map(d=>({...d.data,id:d.id,own:d.own}));
-const visible=()=>{const all=items();return all.filter(i=>i.own||!all.some(x=>x.source===i.id))};
-const inp=(v,set,cls='',type='text')=>`<input type="${type}" class="${cls}" data-i="${F.push(set)-1}" value="${esc(v)}">`;
-const sel=(opts,v,set)=>`<select data-i="${F.push(set)-1}">${opts.map(([k,t])=>`<option value="${esc(k)}"${k===v?' selected':''}>${esc(t)}</option>`).join('')}</select>`;
-const btn=(t,fn,cls='')=>`<button class="${cls}" data-a="${A.push(fn)-1}">${t}</button>`;
-const bind=(d,o,k)=>v=>{o[k]=v;save(d)};
-const field=(t,d,k,cls)=>`<label>${t}${inp(d.data[k],bind(d,d.data,k),cls)}</label>`;
-const table=(h,rows)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
-const money=n=>`<div class="r">${fmt(n)}</div>`;
-async function create(type,data){const r=await api('POST','data/'+type,data);docs.push(...r);return r[0]}
-async function remove(d){if(!confirm('Supprimer définitivement ?'))return;clearTimeout(pending[d.id]?.t);delete pending[d.id];await api('DELETE',`data/${d.type}/${d.id}`);await load()}
-const newProject=()=>create('project',{name:'Nouveau projet',hpj:8,fc:10,fg:8,ba:10,tva:20}).then(d=>{pid=d.id;tab='projet'});
-
-function auth(){const names={login:'Se connecter',register:'Créer un compte',forgot:'Recevoir un code',reset:'Changer le mot de passe'};
-return `<header><b>BTP Pilot</b></header><main><section style="max-width:380px;margin:auto"><h2>${names[mode]}</h2>
-${mode==='reset'?'<p><input id="tk" placeholder="Code de réinitialisation"></p>':'<p><input id="em" type="email" placeholder="Email" autocomplete="username"></p>'}
-${mode!=='forgot'?'<p><input id="pw" type="password" placeholder="Mot de passe (8 caractères min.)"></p>':''}
-<p>${btn(names[mode],async()=>{await api('POST','auth/'+mode,{email:$('#em')?.value,password:$('#pw')?.value,token:$('#tk')?.value.trim()});
-if(mode==='forgot'){mode='reset';say('Code affiché dans la console du serveur')}else if(mode==='reset')mode='login';else{await load();tab='projet';pid=oid=null}},'on')}</p>
-<p>${[['login','Connexion'],['register','Inscription'],['forgot','Mot de passe oublié']].map(([k,t])=>btn(t,()=>{mode=k})).join(' ')}</p></section></main>`}
-
-function projet(P){const p=P.data;return `<section><h2>Projet</h2>${field('Nom',P,'name')}${field('Lieu',P,'lieu')}${field('Maître d’ouvrage',P,'moa')}${field('Heures par jour',P,'hpj')}</section>
-<section><h2>Paramètres de prix (%)</h2>${field('FC (% du DS)',P,'fc')}${field('FG (% du PV)',P,'fg')}${field('B&A (% du PV)',P,'ba')}${field('TVA (% du PV HT)',P,'tva')}
-${C.z(p.fg)+C.z(p.ba)>=100?'<p class="warn">FG + B&A doit rester inférieur à 100 %.</p>':''}${btn('Supprimer le projet',()=>remove(P))}</section>`}
-
-function catalogue(P){const all=visible(),nz=all.filter(i=>!C.z(i.prix)).length;
-const rows=all.filter(i=>(!zero||!C.z(i.prix))&&i.name.toLowerCase().includes(search.toLowerCase())).map(i=>{
-const d=docs.find(x=>x.id===i.id),e=(k,c)=>d.own?inp(d.data[k],bind(d,d.data,k),c):esc(d.data[k]);
-const u=d.own?sel((i.nature==='mat'?Object.keys(C.U):['h','j']).map(x=>[x,x]),i.unit,bind(d,d.data,'unit')):i.unit;
-const hourly=i.nature==='mo'?`${fmt(C.unitPrice(i,'h',P.data.hpj))} DH/h, ${fmt(C.unitPrice(i,'j',P.data.hpj))} DH/j`:`${fmt(C.cost(i))} DH/${i.unit}`;
-return [{mat:'Matériau',mo:'Main d’œuvre',eq:'Matériel'}[i.nature],e('name','w'),u,e('prix'),...['transport','manut','pertes'].map(k=>i.nature==='mat'?e(k):''),i.nature==='mo'?e('charges'):'',hourly,
-d.own?btn('Supprimer',()=>remove(d)):btn('Copier pour modifier',()=>create('item',{...d.data,source:d.id}))]});
-return `<section>${nz?`<p class="warn">${nz} ressource(s) à 0 DH.</p>`:''}<label>Rechercher${inp(search,v=>search=v)}</label>
-${btn(zero?'Afficher tout':'Prix à 0 DH',()=>{zero=!zero})} ${[['mat','Matériau','kg'],['mo','Ouvrier','h'],['eq','Matériel','h']].map(([nature,name,unit])=>btn('Ajouter '+name.toLowerCase(),()=>create('item',{nature,name,unit}))).join(' ')}
-${table(['Nature','Désignation','Unité','Prix / taux','Transport','Manut.','Pertes %','Charges %','VRC / DHMO','' ],rows)}</section>
-<section><h3>Ajout en masse</h3><p>nature(mat|mo|eq);nom;unité;prix;transport;manutention;pertes;charges</p><input type="file" accept=".csv,.txt" id="file"><br>
-<textarea rows="5" cols="70" data-i="${F.push(v=>bulk=v)-1}">${esc(bulk)}</textarea><br>${btn('Importer',async()=>{
-const rows=bulk.split('\n').filter(l=>l.trim()&&!/^nature/i.test(l)).map(l=>{const [nature,name,unit,prix,transport,manut,pertes,charges]=l.split(/[;\t]/).map(s=>s.trim());return{nature,name,unit,prix,transport,manut,pertes,charges}});
-if(!rows.length)return say('Aucune ligne à importer');await create('item',rows);await create('imp',{count:rows.length});bulk='';say(rows.length+' ressource(s) importée(s)')})}
-<p>${of('imp').map(d=>`${new Date(d.data.date).toLocaleString('fr-FR')} : ${d.data.count} ligne(s)`).join('<br>')}</p></section>`}
-
-function editor(P,list){const O=list.find(o=>o.id===oid)||list[0],all=visible();
-let h=`<section class="np">${btn('Nouvel ouvrage',async()=>{oid=(await create('ouvrage',{projectId:pid,name:'Nouvel ouvrage',unit:'m2',qte:1,lines:[]})).id})}
- Charger un modèle : ${C.RECIPES.map(r=>btn(esc(r.name),async()=>{oid=(await create('ouvrage',{...r,projectId:pid,qte:1})).id})).join(' ')}
-<p>${list.map(o=>btn(esc(o.data.name),()=>{oid=o.id},o===O?'on':'')).join(' ')}</p></section>`;
-if(!O)return h+'<section>Aucun ouvrage. Créez-en un ou chargez un modèle.</section>';
-const o=O.data,s=C.sdp(o,items(),P.data);
-const rows=s.lines.map(({l,item,pu,total},n)=>[sel(all.map(i=>[i.id,i.name]),item?.id,v=>{l.ref=v;l.unit=all.find(i=>i.id===v).unit;save(O)}),
-inp(l.qty,bind(O,l,'qty')),item?sel(C.units(item.unit).map(u=>[u,u]),l.unit,u=>{l.qty=+C.conv(C.z(l.qty),l.unit,u,P.data.hpj).toPrecision(12);l.unit=u;save(O)}):'',money(pu),money(total),btn('Retirer',()=>{o.lines.splice(n,1);save(O)})]);
-return h+`<section>${field('Ouvrage',O,'name','w')}${field('Unité',O,'unit')}${field('Quantité DQE',O,'qte')}
-${table(['Ressource','Quantité','Unité','PU (DH)','Montant (DH)',''],rows)}
-<p>${['mat','mo','eq'].map(n=>btn('Ligne '+{mat:'matériau',mo:'main d’œuvre',eq:'matériel'}[n],()=>{const i=all.find(x=>x.nature===n);if(!i)return say('Catalogue vide');o.lines.push({ref:i.id,unit:i.unit,qty:1});save(O)})).join(' ')} ${btn('Supprimer l’ouvrage',()=>remove(O))}</p>
-${table(['DS unitaire','CP','PV HT','K','PV TTC'],[[fmt(s.ds),fmt(s.cp),fmt(s.pv),Number.isFinite(s.k)?s.k.toFixed(4):'—',fmt(s.ttc)]])}</section>`}
-
-function dqeView(P,list){const {rows,t}=C.dqe(list.map(o=>o.data),items(),P.data);
-return `<section><h2>DQE : ${esc(P.data.name)}</h2><p>${esc(P.data.lieu)} ${P.data.moa?'| MOA : '+esc(P.data.moa):''}</p>
-${table(['Ouvrage','Unité','Quantité','PU HT','Total DS','Total PV HT','Total PV TTC'],[...rows.map((r,n)=>[esc(r.o.name),esc(r.o.unit),inp(r.o.qte,bind(list[n],r.o,'qte')),money(r.s.pv),money(r.ds),money(r.pv),money(r.ttc)]),['<b>Total</b>','','','',money(t.ds),money(t.pv),money(t.ttc)]])}
-<p>${btn('Exporter CSV',()=>{const cell=v=>{let s=typeof v==='number'?v.toFixed(2).replace('.',','):String(v);if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-const data=[['Ouvrage','Unité','Quantité','PU HT','DS','PV HT','PV TTC'],...rows.map(r=>[r.o.name,r.o.unit,C.z(r.o.qte),r.s.pv,r.ds,r.pv,r.ttc]),['Total','','','',t.ds,t.pv,t.ttc]];
-const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+data.map(r=>r.map(cell).join(';')).join('\r\n')],{type:'text/csv'}));a.download='dqe.csv';a.click()})} ${btn('Imprimer / PDF',()=>print())}</p></section>`}
-
-function compare(P,list){const p=P.data,{t}=C.dqe(list.map(o=>o.data),items(),p),est=C.z(p.estimation);
-const bars=[['Estimation MOA',est],['Notre offre HT',t.pv||0],...p.offers.map(o=>[o.name,C.z(o.montant)])],max=Math.max(1,...bars.map(b=>b[1]));
-const flag=v=>!est?'':(g=>`${fmt(g)} %${g<-20?' <b class="warn">Anormalement bas</b>':g>20?' <b class="warn">Anormalement haut</b>':''}`)(C.gap(v,est));
-const m=C.margin(t,p,dMat,dMo),base=C.margin(t,p,0,0);
-return `<section><h2>Comparatif (montants HT)</h2>${field('Estimation MOA (DH)',P,'estimation')}<p>Notre offre : ${fmt(t.pv)} DH ${flag(t.pv)}</p>
-${table(['Concurrent','Montant HT','Écart / estimation',''],p.offers.map((o,n)=>[inp(o.name,bind(P,o,'name'),'w'),inp(o.montant,bind(P,o,'montant')),flag(o.montant),btn('Retirer',()=>{p.offers.splice(n,1);save(P)})]))}
-<p>${btn('Ajouter une offre',()=>{p.offers.push({name:'Concurrent',montant:0});save(P)})}</p>
-${bars.map(([n,v])=>`<div>${esc(n)} : ${fmt(v)}<div class="bar" style="width:${v/max*100}%"></div></div>`).join('')}</section>
-<section><h2>Sensibilité</h2>${[['Choc matériaux (%)',dMat,v=>dMat=v],['Choc main d’œuvre (%)',dMo,v=>dMo=v]].map(([t,v,f])=>`<label>${t}${inp(v,f)}</label>`).join('')}
-<p>Marge B&A initiale : ${fmt(base)} DH. Après choc : <b>${fmt(m)} DH</b> (${fmt(t.pv?m/t.pv*100:0)} % du PV HT, variation ${fmt(m-base)} DH).</p></section>`}
-
-function render(){const a=document.activeElement,i=a?.dataset?.i,pos=a?.selectionStart;F=[];A=[];
-if(!docs)$('#app').innerHTML=auth();else{const ps=of('project'),P=ps.find(x=>x.id===pid)||ps[0];pid=P?.id;const list=of('ouvrage').filter(o=>o.data.projectId===pid);
-$('#app').innerHTML=`<header><b>BTP Pilot</b>${P?sel(ps.map(x=>[x.id,x.data.name]),pid,v=>{pid=v;oid=null}):''}${btn('Nouveau projet',newProject)}
-${[['projet','Projet'],['cat','Catalogue'],['sdp','SDP'],['dqe','DQE'],['cmp','Comparatif']].map(([k,t])=>btn(t,()=>{tab=k},tab===k?'on':'')).join('')}
-${btn('Forcer le recalcul',async()=>{await flush();await load();if(pid){const t=await api('GET','recalc/'+pid);say('Recalculé : '+fmt(t.pv)+' DH HT')}})}
-${btn('Déconnexion',async()=>{await flush();await api('POST','auth/logout',{});docs=null;pid=oid=null;bulk=search=''})}</header>
-<main>${P?({projet,cat:catalogue,sdp:editor,dqe:dqeView,cmp:compare})[tab](P,list):'<section>Créez votre premier projet.</section>'}</main>`}
-if(i!=null){const el=$(`[data-i="${i}"]`);el?.focus();if(pos!=null)el?.setSelectionRange(pos,pos)}}
-document.addEventListener('input',e=>{const i=e.target.dataset.i;if(i!=null){F[i](e.target.value);render()}});
-document.addEventListener('change',async e=>{if(e.target.id==='file'&&e.target.files[0]){bulk=await e.target.files[0].text();render()}});
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;try{await A[b.dataset.a]()}catch(x){say(x.message)}render()});
-load().catch(e=>{if(e.status!==401)say(e.message)}).then(render);
-</script></html>
+:root{--bg:#f8f7f3;--c:#fff;--t:#20242a;--l:#d9d6cd;--o:#d9620b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171a1e;--c:#1f2329;--t:#e9e8e4;--l:#3a3f47;--o:#ff8a32;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#171a1e;--c:#1f2329;--t:#e9e8e4;--l:#3a3f47;--o:#ff8a32;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:14px Inter,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main,nav{max-width:1100px;margin:auto;padding:12px}nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:2px solid var(--o)}
+h2{font-family:Archivo,sans-serif;margin:14px 0 8px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l);border-radius:4px;padding:6px 8px}
+button{cursor:pointer}.on{border-color:var(--o);color:var(--o);font-weight:600}
+.box{background:var(--c);border:1px solid var(--l);border-radius:6px;padding:10px;margin:10px 0;overflow-x:auto}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--l);padding:4px 6px;text-align:left;white-space:nowrap}
+.n,input[type=number]{font-family:"JetBrains Mono",monospace;text-align:right}td input[type=number]{width:90px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}textarea{width:100%}
+</style></head><body><nav id="nav"></nav><main id="app">Chargement…</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const STD=`M;Ciment CPJ 45;t;1350;90;30;3
+M;Sable;m3;180;60;10;10
+M;Gravette;m3;160;60;10;7
+M;Acier HA Fe500;kg;10.5;0.4;0.2;5
+M;Eau;l;0.02;0;0;5
+M;Bois de coffrage;m3;3500;150;60;15
+M;Brique creuse 8 trous;u;1.6;0.2;0.1;5
+O;Manœuvre;h;17;0;0;45
+O;Maçon qualifié;h;25;0;0;45
+O;Ferrailleur;h;25;0;0;45
+O;Coffreur;h;27;0;0;45
+E;Bétonnière 350 l;h;45
+E;Grue à tour;h;350
+E;Camion benne;h;220`;
+const TABS={d:'Tableau de bord',c:'Catalogues',o:'Ouvrages (SDP)',q:'Devis (DQE)',p:'Projets'},K={M:'Matériaux',O:'Main-d’œuvre',E:'Matériel'};
+const uid=()=>Math.random().toString(36).slice(2,9),$=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=n=>n.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const newP=n=>({id:uid(),n,moa:'',lieu:'',date:new Date().toISOString().slice(0,10),fc:10,fg:12,ba:8,tva:20,hpj:8});
+let S={r:[],p:[newP('Mon premier projet')],o:[]},ui={t:'d',k:'M',q:'',z:false,o:'',p:'',msg:'',imp:[]},DL=null;
+try{S=JSON.parse(localStorage.getItem('btp'))||S}catch(e){}
+const save=()=>{try{localStorage.setItem('btp',JSON.stringify(S))}catch(e){ui.msg='Sauvegarde impossible dans ce navigateur.'}};
+/* Calculs : seul endroit où vivent les formules */
+const res=id=>S.r.find(x=>x.id==id);
+const price=r=>r.k=='M'?(r.a+r.tr+r.mn)*(1+r.pc/100):r.k=='O'?r.a*(1+r.pc/100):r.a;
+const cu=(l,p)=>price(res(l.r))*(l.u=='j'&&res(l.r).k!='M'?p.hpj:1);
+function calc(o){const p=S.p.find(x=>x.id==o.p),ds=o.l.reduce((s,l)=>s+l.q*cu(l,p),0),cp=ds*(1+p.fc/100),m=1-(p.fg+p.ba)/100,pv=m>0?cp/m:0;return{p,ds,cp,pv,ttc:pv*(1+p.tva/100),k:ds?pv/ds:0}}
+function dqe(){const L=S.o.filter(o=>o.p==ui.p&&o.qp>0).map(o=>({o,...calc(o)})),ht=L.reduce((s,x)=>s+x.o.qp*x.pv,0),ds=L.reduce((s,x)=>s+x.o.qp*x.ds,0),p=S.p.find(x=>x.id==ui.p);return{L,ht,ds,tva:ht*p.tva/100,ttc:ht*(1+p.tva/100),p}}
+function words(n){const U='zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize'.split(' '),r=(b)=>n%b?' '+words(n%b):'',inv=s=>s.replace(/(cent|vingt)s$/,'$1');
+if(n<17)return U[n];if(n<20)return'dix-'+U[n-10];if(n<70){const t=['vingt','trente','quarante','cinquante','soixante'][(n/10|0)-2],x=n%10;return t+(x?(x==1?' et ':'-')+U[x]:'')}
+if(n<80)return'soixante'+(n==71?' et ':'-')+words(n-60);if(n<100)return n==80?'quatre-vingts':'quatre-vingt-'+words(n-80);
+if(n<1000){const c=n/100|0;return(c>1?U[c]+' ':'')+'cent'+(n%100?r(100):c>1?'s':'')}
+if(n<1e6){const m=n/1000|0;return(m>1?inv(words(m))+' ':'')+'mille'+r(1000)}
+const m=n/1e6|0;return words(m)+' million'+(m>1?'s':'')+r(1e6)}
+function parse(txt){return txt.split('\n').map(x=>x.split(/[;\t]/).map(s=>s.trim())).filter(c=>'MOE'.includes(c[0])&&c[0]&&c[1]).map(([k,n,u,...v])=>{const[a,tr,mn,pc]=[0,1,2,3].map(i=>parseFloat((v[i]||'0').replace(',','.'))||0);return{id:uid(),k,n,u:k=='M'?u||'u':'h',a,tr,mn,pc}}).filter(x=>!S.r.some(y=>y.k==x.k&&y.n.toLowerCase()==x.n.toLowerCase())).filter((x,i,A)=>A.findIndex(y=>y.k==x.k&&y.n.toLowerCase()==x.n.toLowerCase())==i)}
+/* Affichage */
+const inp=(c,id,f,v,num)=>`<input ${num?'type="number" step="any" min="0"':''} data-c="${c}" data-id="${id}" data-f="${f}" value="${esc(v)}" aria-label="${f}">`;
+const btn=(a,t,id='')=>`<button data-a="${a}" data-id="${id}">${t}</button>`;
+const sel=(f,list,v,extra='')=>`<select data-f="${f}" ${extra}>${list.map(([a,b])=>`<option value="${a}" ${a==v?'selected':''}>${esc(b)}</option>`).join('')}</select>`;
+const table=(h,rows,empty)=>rows.length?`<div class="box"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td class="${/^[\d\s,]+$/.test(c)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`:`<div class="box">${empty}</div>`;
+const V={
+d(){const L=S.o.map(o=>({o,...calc(o)})),max=Math.max(1,...L.map(x=>x.pv));return`<h2>Tableau de bord</h2><div class="row">${[['Projets',S.p.length],['Ressources',S.r.length],['Ouvrages',S.o.length],['Déboursé sec prévu (DH)',fmt(L.reduce((s,x)=>s+x.ds*(x.o.qp||0),0))]].map(([a,b])=>`<div class="box">${a}<h2 class="n">${b}</h2></div>`).join('')}</div><div class="box">PV HT unitaire par ouvrage (DH)${L.map(x=>`<div>${esc(x.o.n)} <span class="n">${fmt(x.pv)}</span><div style="height:8px;background:var(--o);width:${x.pv/max*100}%"></div></div>`).join('')||'<p>Chargez le catalogue standard, puis créez un ouvrage.</p>'}</div>`},
+c(){const k=ui.k,M=k=='M',rows=S.r.filter(r=>r.k==k&&r.n.toLowerCase().includes(ui.q.toLowerCase())&&(!ui.z||!r.a)).map(r=>{const f=x=>inp('r',r.id,x,r[x],1);return[inp('r',r.id,'n',r.n),...(M?[inp('r',r.id,'u',r.u),f('a'),f('tr'),f('mn'),f('pc')]:k=='O'?[f('a'),f('pc')]:[f('a')]),fmt(price(r)),btn('delr','Supprimer',r.id)]});
+return`<h2>Catalogues</h2><div class="row">${Object.entries(K).map(([a,b])=>`<button data-a="kind" data-id="${a}" class="${a==k?'on':''}">${b}</button>`).join('')}<input data-f="q" placeholder="Rechercher" value="${esc(ui.q)}">${btn('zero',ui.z?'Voir tout':'Prix à 0')}${btn('addr','Ajouter')}${btn('std','Catalogue standard')}</div>${table(['Désignation',...(M?['Unité','Achat départ','Transport','Manutention','Pertes %','VRC']:k=='O'?['Brut DH/h','Charges %','DHMO']:['Coût DH/h','Retenu']),''],rows,'Aucune ressource. Ajoutez-en une ou chargez le catalogue standard.')}<div class="box">Import (coller depuis Excel ou CSV) : type M, O ou E ; nom ; unité ; prix ; transport ; manutention ; %. Pour la main-d’œuvre, les charges vont en dernière colonne.<textarea id="imp" rows="3" placeholder="M;Chaux;kg;2,5;0,2;0;3"></textarea>${btn('preview','Aperçu')} ${ui.imp.length?btn('ok',`Importer ${ui.imp.length} ligne(s)`)+ui.imp.map(x=>`<div>${esc(x.n)} : <span class="n">${fmt(price(x))} DH/${esc(x.u)}</span></div>`).join(''):''}</div>`},
+o(){const o=S.o.find(x=>x.id==ui.o);let h=`<h2>Ouvrages</h2><div class="row">${sel('o',[['','Choisir un ouvrage'],...S.o.map(x=>[x.id,x.code+' '+x.n])],ui.o)}${btn('addo','Nouvel ouvrage')}</div>`;if(!o)return h;const c=calc(o);
+return h+`<div class="box row">Code ${inp('o',o.id,'code',o.code)} Désignation ${inp('o',o.id,'n',o.n)} Unité ${inp('o',o.id,'u',o.u)} Projet ${sel('p',S.p.map(p=>[p.id,p.n]),o.p,`data-c="o" data-id="${o.id}"`)}${btn('delo','Supprimer l’ouvrage',o.id)}</div><div class="row">${sel('add',[['','Ajouter une ressource'],...S.r.map(r=>[r.id,K[r.k]+' : '+r.n])],'')}</div>`+table(['Ressource','Quantité','Unité','Coût unitaire','Montant',''],o.l.map((l,i)=>{const r=res(l.r);return[esc(r.n),inp('l',i,'q',l.q,1),r.k=='M'?esc(r.u):sel('u',[['h','h'],['j','j']],l.u,`data-c="l" data-id="${i}"`),fmt(cu(l,c.p)),fmt(l.q*cu(l,c.p)),btn('dell','Retirer',i)]}),'Sous-détail vide. Ajoutez une ressource.')+`<div class="box row">${[['DS',c.ds],['CP',c.cp],['PV HT',c.pv],['PV TTC',c.ttc],['K',c.k]].map(([a,b])=>`<span>${a} <b class="n">${fmt(b)}</b></span>`).join('')}</div>`},
+q(){const d=dqe(),all=S.o.filter(o=>o.p==ui.p);return`<h2>Devis quantitatif estimatif</h2><div class="row">${sel('pr',S.p.map(p=>[p.id,p.n]),ui.p)}${DL?btn('pdf','Exporter en PDF'):''}</div>`+table(['Ouvrage','Unité','Quantité','DS unit.','Montant DS','PV HT unit.','Montant PV HT'],all.map(o=>{const c=calc(o);return[esc(o.n),esc(o.u),inp('o',o.id,'qp',o.qp,1),fmt(c.ds),fmt(c.ds*o.qp),fmt(c.pv),fmt(c.pv*o.qp)]}),'Aucun ouvrage dans ce projet.')+`<div class="box row">${[['Total HT',d.ht],['TVA',d.tva],['Total TTC',d.ttc],['K global',d.ds?d.ht/d.ds:0]].map(([a,b])=>`<span>${a} <b class="n">${fmt(b)}</b></span>`).join('')}</div>`},
+p(){return`<h2>Projets et paramètres de prix</h2>${btn('addp','Nouveau projet')}`+S.p.map(p=>`<div class="box row">${[['n','Nom'],['moa','Maître d’ouvrage'],['lieu','Lieu'],['date','Date'],['fc','FC %',1],['fg','FG %',1],['ba','BA %',1],['tva','TVA %',1],['hpj','Heures/jour',1]].map(([f,t,n])=>`<label>${t} ${inp('p',p.id,f,p[f],n)}</label>`).join('')}${p.fg+p.ba>=100?'<b>FG + BA doit rester inférieur à 100 %.</b>':''}</div>`).join('')}};
+function render(){if(!S.p.some(p=>p.id==ui.p))ui.p=S.p[0].id;$('#nav').innerHTML=Object.entries(TABS).map(([a,b])=>`<button data-a="tab" data-id="${a}" class="${a==ui.t?'on':''}">${b}</button>`).join('');$('#app').innerHTML=(ui.msg?`<p role="status">${esc(ui.msg)}</p>`:'')+V[ui.t]();ui.msg=''}
+async function pdf(){const d=dqe();if(!d.L.length){ui.msg='Saisissez au moins une quantité.';return}const doc=new jspdf.jsPDF(),n=v=>fmt(v).replace(/\s/g,' ');let y=15;const line=(t,x=14)=>{if(y>280){doc.addPage();y=15}doc.text(doc.splitTextToSize(t,180),x,y);y+=7};
+doc.setFontSize(14);line('Devis quantitatif estimatif : '+d.p.n);doc.setFontSize(10);line(`Maître d’ouvrage : ${d.p.moa}   Lieu : ${d.p.lieu}`.replace(/’/g,"'"));
+d.L.forEach(x=>{line(`${x.o.code} ${x.o.n}`);line(`${n(x.o.qp)} ${x.o.u} x ${n(x.pv)} DH = ${n(x.o.qp*x.pv)} DH HT`,20)});
+line(`Total HT : ${n(d.ht)} DH`);line(`TVA ${d.p.tva} % : ${n(d.tva)} DH`);line(`Total TTC : ${n(d.ttc)} DH`);const c=Math.round(d.ttc*100);
+doc.text(doc.splitTextToSize(`Arrêté à la somme de ${words(c/100|0)} dirhams et ${words(c%100)} centimes TTC.`.replace(/œ/g,'oe'),180),14,y+3);
+try{await DL.save({filename:'devis.pdf',data:doc.output('blob')})}catch(e){ui.msg='PDF non enregistré.';render()}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,id}=b.dataset;
+if(a.startsWith('del')&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Confirmer ?';return}
+if(a=='tab')ui.t=id;if(a=='kind')ui.k=id;if(a=='zero')ui.z=!ui.z;
+if(a=='addr')S.r.push({id:uid(),k:ui.k,n:'Nouvelle ressource '+(S.r.length+1),u:ui.k=='M'?'u':'h',a:0,tr:0,mn:0,pc:0}),ui.q='';
+if(a=='std'){const x=parse(STD);S.r.push(...x);ui.msg=x.length+' ressource(s) ajoutée(s). Prix indicatifs, à vérifier.'}
+if(a=='preview'){const t=$('#imp').value;ui.imp=parse(t);if(!ui.imp.length)ui.msg='Aucune nouvelle ligne valide.'}
+if(a=='ok'){S.r.push(...ui.imp);ui.imp=[]}
+if(a=='delr'){if(S.o.some(o=>o.l.some(l=>l.r==id)))ui.msg='Ressource utilisée dans un sous-détail : retirez-la d’abord.';else S.r=S.r.filter(x=>x.id!=id)}
+if(a=='addo'){const o={id:uid(),p:ui.p,code:'OE'+(S.o.length+1),n:'Nouvel ouvrage',u:'m3',l:[],qp:0};S.o.push(o);ui.o=o.id}
+if(a=='delo')S.o=S.o.filter(x=>x.id!=id),ui.o='';
+if(a=='dell')S.o.find(x=>x.id==ui.o).l.splice(+id,1);
+if(a=='addp')S.p.push(newP('Projet '+(S.p.length+1)));
+if(a=='pdf')pdf();save();render()});
+document.addEventListener('change',e=>{const t=e.target,{f,c,id}=t.dataset;if(!f)return;const v=t.type=='number'?Math.max(0,+t.value||0):t.value;
+if(c){const x=c=='l'?S.o.find(o=>o.id==ui.o).l[id]:S[c].find(x=>x.id==id);x[f]=v}
+else if(f=='add'){const r=res(v);if(r)S.o.find(o=>o.id==ui.o).l.push({r:v,q:1,u:r.u})}
+else ui[f=='pr'?'p':f]=v;
+save();render()});
+render();
+window.claude?.use('downloads').then(d=>{DL=d;if(d&&ui.t=='q')render()});
+</script></body></html>
