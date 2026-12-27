@@ -1,0 +1,96 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étude de prix BTP</title>
+<meta name="claude:search" content="Application d’étude de prix BTP en dirhams : catalogues de ressources, sous-détail de prix, devis quantitatif estimatif et export PDF.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@700&family=Inter:wght@400;600&family=JetBrains+Mono&display=swap">
+<style>
+:root{--bg:#f8f7f3;--c:#fff;--t:#20242a;--l:#d9d6cd;--o:#d9620b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171a1e;--c:#1f2329;--t:#e9e8e4;--l:#3a3f47;--o:#ff8a32;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#171a1e;--c:#1f2329;--t:#e9e8e4;--l:#3a3f47;--o:#ff8a32;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:14px Inter,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main,nav{max-width:1100px;margin:auto;padding:12px}nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:2px solid var(--o)}
+h2{font-family:Archivo,sans-serif;margin:14px 0 8px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l);border-radius:4px;padding:6px 8px}
+button{cursor:pointer}.on{border-color:var(--o);color:var(--o);font-weight:600}
+.box{background:var(--c);border:1px solid var(--l);border-radius:6px;padding:10px;margin:10px 0;overflow-x:auto}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--l);padding:4px 6px;text-align:left;white-space:nowrap}
+.n,input[type=number]{font-family:"JetBrains Mono",monospace;text-align:right}td input[type=number]{width:90px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}textarea{width:100%}
+</style></head><body><nav id="nav"></nav><main id="app">Chargement…</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const STD=`M;Ciment CPJ 45;t;1350;90;30;3
+M;Sable;m3;180;60;10;10
+M;Gravette;m3;160;60;10;7
+M;Acier HA Fe500;kg;10.5;0.4;0.2;5
+M;Eau;l;0.02;0;0;5
+M;Bois de coffrage;m3;3500;150;60;15
+M;Brique creuse 8 trous;u;1.6;0.2;0.1;5
+O;Manœuvre;h;17;0;0;45
+O;Maçon qualifié;h;25;0;0;45
+O;Ferrailleur;h;25;0;0;45
+O;Coffreur;h;27;0;0;45
+E;Bétonnière 350 l;h;45
+E;Grue à tour;h;350
+E;Camion benne;h;220`;
+const TABS={d:'Tableau de bord',c:'Catalogues',o:'Ouvrages (SDP)',q:'Devis (DQE)',p:'Projets'},K={M:'Matériaux',O:'Main-d’œuvre',E:'Matériel'};
+const uid=()=>Math.random().toString(36).slice(2,9),$=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=n=>n.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const newP=n=>({id:uid(),n,moa:'',lieu:'',date:new Date().toISOString().slice(0,10),fc:10,fg:12,ba:8,tva:20,hpj:8});
+let S={r:[],p:[newP('Mon premier projet')],o:[]},ui={t:'d',k:'M',q:'',z:false,o:'',p:'',msg:'',imp:[]},DL=null;
+try{S=JSON.parse(localStorage.getItem('btp'))||S}catch(e){}
+const save=()=>{try{localStorage.setItem('btp',JSON.stringify(S))}catch(e){ui.msg='Sauvegarde impossible dans ce navigateur.'}};
+/* Calculs : seul endroit où vivent les formules */
+const res=id=>S.r.find(x=>x.id==id);
+const price=r=>r.k=='M'?(r.a+r.tr+r.mn)*(1+r.pc/100):r.k=='O'?r.a*(1+r.pc/100):r.a;
+const cu=(l,p)=>price(res(l.r))*(l.u=='j'&&res(l.r).k!='M'?p.hpj:1);
+function calc(o){const p=S.p.find(x=>x.id==o.p),ds=o.l.reduce((s,l)=>s+l.q*cu(l,p),0),cp=ds*(1+p.fc/100),m=1-(p.fg+p.ba)/100,pv=m>0?cp/m:0;return{p,ds,cp,pv,ttc:pv*(1+p.tva/100),k:ds?pv/ds:0}}
+function dqe(){const L=S.o.filter(o=>o.p==ui.p&&o.qp>0).map(o=>({o,...calc(o)})),ht=L.reduce((s,x)=>s+x.o.qp*x.pv,0),ds=L.reduce((s,x)=>s+x.o.qp*x.ds,0),p=S.p.find(x=>x.id==ui.p);return{L,ht,ds,tva:ht*p.tva/100,ttc:ht*(1+p.tva/100),p}}
+function words(n){const U='zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize'.split(' '),r=(b)=>n%b?' '+words(n%b):'',inv=s=>s.replace(/(cent|vingt)s$/,'$1');
+if(n<17)return U[n];if(n<20)return'dix-'+U[n-10];if(n<70){const t=['vingt','trente','quarante','cinquante','soixante'][(n/10|0)-2],x=n%10;return t+(x?(x==1?' et ':'-')+U[x]:'')}
+if(n<80)return'soixante'+(n==71?' et ':'-')+words(n-60);if(n<100)return n==80?'quatre-vingts':'quatre-vingt-'+words(n-80);
+if(n<1000){const c=n/100|0;return(c>1?U[c]+' ':'')+'cent'+(n%100?r(100):c>1?'s':'')}
+if(n<1e6){const m=n/1000|0;return(m>1?inv(words(m))+' ':'')+'mille'+r(1000)}
+const m=n/1e6|0;return words(m)+' million'+(m>1?'s':'')+r(1e6)}
+function parse(txt){return txt.split('\n').map(x=>x.split(/[;\t]/).map(s=>s.trim())).filter(c=>'MOE'.includes(c[0])&&c[0]&&c[1]).map(([k,n,u,...v])=>{const[a,tr,mn,pc]=[0,1,2,3].map(i=>parseFloat((v[i]||'0').replace(',','.'))||0);return{id:uid(),k,n,u:k=='M'?u||'u':'h',a,tr,mn,pc}}).filter(x=>!S.r.some(y=>y.k==x.k&&y.n.toLowerCase()==x.n.toLowerCase())).filter((x,i,A)=>A.findIndex(y=>y.k==x.k&&y.n.toLowerCase()==x.n.toLowerCase())==i)}
+/* Affichage */
+const inp=(c,id,f,v,num)=>`<input ${num?'type="number" step="any" min="0"':''} data-c="${c}" data-id="${id}" data-f="${f}" value="${esc(v)}" aria-label="${f}">`;
+const btn=(a,t,id='')=>`<button data-a="${a}" data-id="${id}">${t}</button>`;
+const sel=(f,list,v,extra='')=>`<select data-f="${f}" ${extra}>${list.map(([a,b])=>`<option value="${a}" ${a==v?'selected':''}>${esc(b)}</option>`).join('')}</select>`;
+const table=(h,rows,empty)=>rows.length?`<div class="box"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td class="${/^[\d\s,]+$/.test(c)?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</table></div>`:`<div class="box">${empty}</div>`;
+const V={
+d(){const L=S.o.map(o=>({o,...calc(o)})),max=Math.max(1,...L.map(x=>x.pv));return`<h2>Tableau de bord</h2><div class="row">${[['Projets',S.p.length],['Ressources',S.r.length],['Ouvrages',S.o.length],['Déboursé sec prévu (DH)',fmt(L.reduce((s,x)=>s+x.ds*(x.o.qp||0),0))]].map(([a,b])=>`<div class="box">${a}<h2 class="n">${b}</h2></div>`).join('')}</div><div class="box">PV HT unitaire par ouvrage (DH)${L.map(x=>`<div>${esc(x.o.n)} <span class="n">${fmt(x.pv)}</span><div style="height:8px;background:var(--o);width:${x.pv/max*100}%"></div></div>`).join('')||'<p>Chargez le catalogue standard, puis créez un ouvrage.</p>'}</div>`},
+c(){const k=ui.k,M=k=='M',rows=S.r.filter(r=>r.k==k&&r.n.toLowerCase().includes(ui.q.toLowerCase())&&(!ui.z||!r.a)).map(r=>{const f=x=>inp('r',r.id,x,r[x],1);return[inp('r',r.id,'n',r.n),...(M?[inp('r',r.id,'u',r.u),f('a'),f('tr'),f('mn'),f('pc')]:k=='O'?[f('a'),f('pc')]:[f('a')]),fmt(price(r)),btn('delr','Supprimer',r.id)]});
+return`<h2>Catalogues</h2><div class="row">${Object.entries(K).map(([a,b])=>`<button data-a="kind" data-id="${a}" class="${a==k?'on':''}">${b}</button>`).join('')}<input data-f="q" placeholder="Rechercher" value="${esc(ui.q)}">${btn('zero',ui.z?'Voir tout':'Prix à 0')}${btn('addr','Ajouter')}${btn('std','Catalogue standard')}</div>${table(['Désignation',...(M?['Unité','Achat départ','Transport','Manutention','Pertes %','VRC']:k=='O'?['Brut DH/h','Charges %','DHMO']:['Coût DH/h','Retenu']),''],rows,'Aucune ressource. Ajoutez-en une ou chargez le catalogue standard.')}<div class="box">Import (coller depuis Excel ou CSV) : type M, O ou E ; nom ; unité ; prix ; transport ; manutention ; %. Pour la main-d’œuvre, les charges vont en dernière colonne.<textarea id="imp" rows="3" placeholder="M;Chaux;kg;2,5;0,2;0;3"></textarea>${btn('preview','Aperçu')} ${ui.imp.length?btn('ok',`Importer ${ui.imp.length} ligne(s)`)+ui.imp.map(x=>`<div>${esc(x.n)} : <span class="n">${fmt(price(x))} DH/${esc(x.u)}</span></div>`).join(''):''}</div>`},
+o(){const o=S.o.find(x=>x.id==ui.o);let h=`<h2>Ouvrages</h2><div class="row">${sel('o',[['','Choisir un ouvrage'],...S.o.map(x=>[x.id,x.code+' '+x.n])],ui.o)}${btn('addo','Nouvel ouvrage')}</div>`;if(!o)return h;const c=calc(o);
+return h+`<div class="box row">Code ${inp('o',o.id,'code',o.code)} Désignation ${inp('o',o.id,'n',o.n)} Unité ${inp('o',o.id,'u',o.u)} Projet ${sel('p',S.p.map(p=>[p.id,p.n]),o.p,`data-c="o" data-id="${o.id}"`)}${btn('delo','Supprimer l’ouvrage',o.id)}</div><div class="row">${sel('add',[['','Ajouter une ressource'],...S.r.map(r=>[r.id,K[r.k]+' : '+r.n])],'')}</div>`+table(['Ressource','Quantité','Unité','Coût unitaire','Montant',''],o.l.map((l,i)=>{const r=res(l.r);return[esc(r.n),inp('l',i,'q',l.q,1),r.k=='M'?esc(r.u):sel('u',[['h','h'],['j','j']],l.u,`data-c="l" data-id="${i}"`),fmt(cu(l,c.p)),fmt(l.q*cu(l,c.p)),btn('dell','Retirer',i)]}),'Sous-détail vide. Ajoutez une ressource.')+`<div class="box row">${[['DS',c.ds],['CP',c.cp],['PV HT',c.pv],['PV TTC',c.ttc],['K',c.k]].map(([a,b])=>`<span>${a} <b class="n">${fmt(b)}</b></span>`).join('')}</div>`},
+q(){const d=dqe(),all=S.o.filter(o=>o.p==ui.p);return`<h2>Devis quantitatif estimatif</h2><div class="row">${sel('pr',S.p.map(p=>[p.id,p.n]),ui.p)}${DL?btn('pdf','Exporter en PDF'):''}</div>`+table(['Ouvrage','Unité','Quantité','DS unit.','Montant DS','PV HT unit.','Montant PV HT'],all.map(o=>{const c=calc(o);return[esc(o.n),esc(o.u),inp('o',o.id,'qp',o.qp,1),fmt(c.ds),fmt(c.ds*o.qp),fmt(c.pv),fmt(c.pv*o.qp)]}),'Aucun ouvrage dans ce projet.')+`<div class="box row">${[['Total HT',d.ht],['TVA',d.tva],['Total TTC',d.ttc],['K global',d.ds?d.ht/d.ds:0]].map(([a,b])=>`<span>${a} <b class="n">${fmt(b)}</b></span>`).join('')}</div>`},
+p(){return`<h2>Projets et paramètres de prix</h2>${btn('addp','Nouveau projet')}`+S.p.map(p=>`<div class="box row">${[['n','Nom'],['moa','Maître d’ouvrage'],['lieu','Lieu'],['date','Date'],['fc','FC %',1],['fg','FG %',1],['ba','BA %',1],['tva','TVA %',1],['hpj','Heures/jour',1]].map(([f,t,n])=>`<label>${t} ${inp('p',p.id,f,p[f],n)}</label>`).join('')}${p.fg+p.ba>=100?'<b>FG + BA doit rester inférieur à 100 %.</b>':''}</div>`).join('')}};
+function render(){if(!S.p.some(p=>p.id==ui.p))ui.p=S.p[0].id;$('#nav').innerHTML=Object.entries(TABS).map(([a,b])=>`<button data-a="tab" data-id="${a}" class="${a==ui.t?'on':''}">${b}</button>`).join('');$('#app').innerHTML=(ui.msg?`<p role="status">${esc(ui.msg)}</p>`:'')+V[ui.t]();ui.msg=''}
+async function pdf(){const d=dqe();if(!d.L.length){ui.msg='Saisissez au moins une quantité.';return}const doc=new jspdf.jsPDF(),n=v=>fmt(v).replace(/\s/g,' ');let y=15;const line=(t,x=14)=>{if(y>280){doc.addPage();y=15}doc.text(doc.splitTextToSize(t,180),x,y);y+=7};
+doc.setFontSize(14);line('Devis quantitatif estimatif : '+d.p.n);doc.setFontSize(10);line(`Maître d’ouvrage : ${d.p.moa}   Lieu : ${d.p.lieu}`.replace(/’/g,"'"));
+d.L.forEach(x=>{line(`${x.o.code} ${x.o.n}`);line(`${n(x.o.qp)} ${x.o.u} x ${n(x.pv)} DH = ${n(x.o.qp*x.pv)} DH HT`,20)});
+line(`Total HT : ${n(d.ht)} DH`);line(`TVA ${d.p.tva} % : ${n(d.tva)} DH`);line(`Total TTC : ${n(d.ttc)} DH`);const c=Math.round(d.ttc*100);
+doc.text(doc.splitTextToSize(`Arrêté à la somme de ${words(c/100|0)} dirhams et ${words(c%100)} centimes TTC.`.replace(/œ/g,'oe'),180),14,y+3);
+try{await DL.save({filename:'devis.pdf',data:doc.output('blob')})}catch(e){ui.msg='PDF non enregistré.';render()}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,id}=b.dataset;
+if(a.startsWith('del')&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Confirmer ?';return}
+if(a=='tab')ui.t=id;if(a=='kind')ui.k=id;if(a=='zero')ui.z=!ui.z;
+if(a=='addr')S.r.push({id:uid(),k:ui.k,n:'Nouvelle ressource '+(S.r.length+1),u:ui.k=='M'?'u':'h',a:0,tr:0,mn:0,pc:0}),ui.q='';
+if(a=='std'){const x=parse(STD);S.r.push(...x);ui.msg=x.length+' ressource(s) ajoutée(s). Prix indicatifs, à vérifier.'}
+if(a=='preview'){const t=$('#imp').value;ui.imp=parse(t);if(!ui.imp.length)ui.msg='Aucune nouvelle ligne valide.'}
+if(a=='ok'){S.r.push(...ui.imp);ui.imp=[]}
+if(a=='delr'){if(S.o.some(o=>o.l.some(l=>l.r==id)))ui.msg='Ressource utilisée dans un sous-détail : retirez-la d’abord.';else S.r=S.r.filter(x=>x.id!=id)}
+if(a=='addo'){const o={id:uid(),p:ui.p,code:'OE'+(S.o.length+1),n:'Nouvel ouvrage',u:'m3',l:[],qp:0};S.o.push(o);ui.o=o.id}
+if(a=='delo')S.o=S.o.filter(x=>x.id!=id),ui.o='';
+if(a=='dell')S.o.find(x=>x.id==ui.o).l.splice(+id,1);
+if(a=='addp')S.p.push(newP('Projet '+(S.p.length+1)));
+if(a=='pdf')pdf();save();render()});
+document.addEventListener('change',e=>{const t=e.target,{f,c,id}=t.dataset;if(!f)return;const v=t.type=='number'?Math.max(0,+t.value||0):t.value;
+if(c){const x=c=='l'?S.o.find(o=>o.id==ui.o).l[id]:S[c].find(x=>x.id==id);x[f]=v}
+else if(f=='add'){const r=res(v);if(r)S.o.find(o=>o.id==ui.o).l.push({r:v,q:1,u:r.u})}
+else ui[f=='pr'?'p':f]=v;
+save();render()});
+render();
+window.claude?.use('downloads').then(d=>{DL=d;if(d&&ui.t=='q')render()});
+</script></body></html>
